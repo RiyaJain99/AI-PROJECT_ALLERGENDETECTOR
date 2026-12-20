@@ -61,16 +61,18 @@ For people with food allergies, eating out is stressful: you can't tell what's i
 ### 🔍 AI recognition
 - 📸 Image-based food recognition across **101 dishes**
 - 🧠 Vision Transformer fine-tuned from a pretrained Google model
-- 📈 Confidence score for every prediction
+- 📈 Confidence score plus the **top 3 predictions**, each with its allergens
 
 ### ⚠️ Allergen check
 - 🥜 Covers **9 major allergens**: dairy, egg, fish, gluten, mustard, nuts, sesame, shellfish, soy
 - 📚 Curated database of **100 dishes** with their typical ingredients and allergens
 - 🔎 Checks the specific allergen the user selects, and lists all allergens for the dish
 - ❔ Dishes with no allergen data return a clear **"no data"** result instead of a false "safe"
+- 🚨 **Personal allergen profile**: every scan is checked against your saved allergies automatically
+- 📄 Export a scan as a JSON report
 
 ### 🎨 Interface
-- 🗂 Scan history with search and Safe / Risk filters
+- 🗂 Scan history with search and Safe / Risk filters, saved in the browser
 - 📊 Summary counts of safe scans and scans with allergens detected
 
 ---
@@ -133,6 +135,19 @@ npm start
 ```
 
 UI: `http://localhost:3000`
+
+---
+
+## ☁️ Deployment
+
+**Backend → Hugging Face Spaces (free, Docker):** create a Space with SDK *Docker* at huggingface.co/new-space, then run `deploy/hf_space.sh <user>/<space>`.
+The `Dockerfile` installs CPU PyTorch, bakes in the `nateraw/food` Food-101 model and serves on port 7860.
+Check it at `https://<user>-<space>.hf.space/health`.
+
+**Frontend → Vercel:** root directory `frontend`, and set the environment variable
+`REACT_APP_API_URL=https://<user>-<space>.hf.space` (see `frontend/.env.example`), then redeploy.
+
+Optional backend env vars: `HF_MODEL_ID` (model to load), `ALLOWED_ORIGINS` (comma-separated CORS origins, default `*`).
 
 ---
 

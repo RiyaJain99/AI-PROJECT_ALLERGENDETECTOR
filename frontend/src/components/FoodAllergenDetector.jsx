@@ -1,5 +1,24 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import allergenData from "../allergens.json";
+
+const API_URL = (process.env.REACT_APP_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+
+/* UI allergen names → keys used in allergens.json (nuts is generic, so match both nut types) */
+const DATA_KEY = { eggs: "egg", "tree nuts": "nuts", peanuts: "nuts", wheat: "gluten" };
+const toKey = (a) => DATA_KEY[a] || a;
+const matchesProfile = (foodAllergens, profile) =>
+  profile.filter(a => foodAllergens.includes(toKey(a)));
+
+/* useState that survives page reloads */
+function usePersisted(key, initial) {
+  const [v, setV] = useState(() => {
+    try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : initial; } catch { return initial; }
+  });
+  useEffect(() => { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} }, [key, v]);
+  return [v, setV];
+}
+
+const titleCase = (s) => s.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
 
 /* ── Icon helper ─────────────────────────────────────────── */
 function Icon({ name, filled = false, className = "" }) {
@@ -12,15 +31,6 @@ function Icon({ name, filled = false, className = "" }) {
     </span>
   );
 }
-
-/* ── Shared scan history (passed as prop so pages share it) ─ */
-const INITIAL_HISTORY = [
-  { id: "ALS-88201-Q", food: "Quinoa Salad", time: "2 hours ago", allergens: ["sesame"], safe: false, confidence: 87.4 },
-  { id: "ALS-77103-M", food: "Green Smoothie", time: "Yesterday", allergens: [], safe: true, confidence: 94.1 },
-  { id: "ALS-66044-P", food: "Pad Thai", time: "2 days ago", allergens: ["peanuts", "shellfish"], safe: false, confidence: 88.7 },
-  { id: "ALS-55932-R", food: "Caesar Salad", time: "3 days ago", allergens: ["dairy", "eggs"], safe: false, confidence: 92.3 },
-  { id: "ALS-44811-T", food: "Fruit Bowl", time: "4 days ago", allergens: [], safe: true, confidence: 96.5 },
-];
 
 const ALL_ALLERGENS = [
   { name: "Peanuts", icon: "egg_alt", desc: "Legume found in many processed foods", severity: "Severe", foods: ["pad thai", "satay", "cookies", "granola bars"] },
@@ -37,7 +47,7 @@ const ALL_ALLERGENS = [
 /* ═══════════════════════════════════════════════════════════
    PAGE: Dashboard / Analyze
 ════════════════════════════════════════════════════════════ */
-function AnalyzePage({ history, setHistory }) {
+function AnalyzePage({ history, setHistory, myAllergens }) {
   const [selectedImage, setSelectedImage] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
   const [prediction, setPrediction] = useState(null);
@@ -64,28 +74,50 @@ function AnalyzePage({ history, setHistory }) {
     try {
       const fd = new FormData();
       fd.append("file", selectedImage);
-      const res = await fetch("http://127.0.0.1:8000/predict/", { method: "POST", body: fd });
-      if (!res.ok) throw new Error("fail");
+      const res = await fetch(`${API_URL}/predict/`, { method: "POST", body: fd });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Server error ${res.status}`);
       const data = await res.json();
+      const rawName = data.prediction.rawName.toLowerCase();
+      const local = allergenData[rawName];
+      const foodAllergens = data.prediction.allergens ?? local?.allergens ?? null;
+      const matches = foodAllergens ? matchesProfile(foodAllergens, myAllergens) : [];
       const p = {
         id: `ALS-${Math.floor(10000 + Math.random() * 90000)}-X`,
         name: data.prediction.rawName.replace(/_/g, " "),
         confidence: (data.prediction.confidence * 100).toFixed(1),
-        rawName: data.prediction.rawName.toLowerCase(),
+        rawName,
+        allergens: foodAllergens,
+        ingredients: data.prediction.ingredients ?? local?.ingredients ?? [],
+        top: data.top ?? [data.prediction],
+        matches,
       };
       setPrediction(p);
-      setHistory(prev => [{ id: p.id, food: p.name.replace(/\b\w/g,c=>c.toUpperCase()), time: "Just now", allergens: [], safe: null, confidence: parseFloat(p.confidence) }, ...prev]);
-    } catch { alert("Prediction failed. Check backend logs."); }
+      const safe = !foodAllergens ? null : myAllergens.length ? matches.length === 0 : foodAllergens.length === 0;
+      setHistory(prev => [{ id: p.id, food: titleCase(p.name), time: new Date().toLocaleString(), allergens: foodAllergens || [], safe, confidence: parseFloat(p.confidence) }, ...prev].slice(0, 100));
+    } catch (err) {
+      alert(err instanceof TypeError
+        ? "Can't reach the analysis server. It may be waking up — try again in a minute."
+        : `Prediction failed: ${err.message}`);
+    }
     finally { setIsAnalyzing(false); }
   };
 
   const checkAllergen = () => {
     if (!prediction || !selectedAllergen) return;
-    const foodData = allergenData[prediction.rawName]?.allergens;
+    const foodData = prediction.allergens;
     if (!Array.isArray(foodData)) { setAllergenResult({ noData: true }); return; }
-    const contains = foodData.includes(selectedAllergen.toLowerCase());
-    setAllergenResult({ allergen: selectedAllergen, contains, allAllergens: foodData });
-    setHistory(prev => prev.map((s, i) => i === 0 && s.safe === null ? { ...s, allergens: foodData, safe: !contains } : s));
+    const contains = foodData.includes(toKey(selectedAllergen));
+    setAllergenResult({ allergen: selectedAllergen, contains });
+  };
+
+  const exportReport = () => {
+    const report = { id: prediction.id, food: titleCase(prediction.name), confidence: `${prediction.confidence}%`,
+      allergens: prediction.allergens, ingredients: prediction.ingredients, yourAllergenMatches: prediction.matches,
+      alternatives: prediction.top.slice(1).map(t => ({ food: titleCase(t.rawName), confidence: `${(t.confidence*100).toFixed(1)}%` })),
+      scannedAt: new Date().toISOString(), disclaimer: "AI estimate — always verify ingredients for severe allergies." };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+    Object.assign(document.createElement("a"), { href: url, download: `allergensafe-${prediction.id}.json` }).click();
+    URL.revokeObjectURL(url);
   };
 
   const reset = () => {
@@ -94,8 +126,8 @@ function AnalyzePage({ history, setHistory }) {
     if (fileInputRef.current) fileInputRef.current.value = null;
   };
 
-  const riskLabel = allergenResult?.contains ? { t: "High Risk", cls: "bg-red-100 text-red-600" }
-    : allergenResult?.contains === false ? { t: "Safe", cls: "bg-emerald-100 text-emerald-700" }
+  const riskLabel = allergenResult?.contains || prediction?.matches.length ? { t: "High Risk", cls: "bg-red-100 text-red-600" }
+    : allergenResult?.contains === false || (prediction?.allergens && myAllergens.length) ? { t: "Safe for You", cls: "bg-emerald-100 text-emerald-700" }
     : prediction ? { t: "Scan Complete", cls: "bg-blue-100 text-blue-700" }
     : { t: "Awaiting Scan", cls: "bg-slate-100 text-slate-500" };
 
@@ -201,6 +233,18 @@ function AnalyzePage({ history, setHistory }) {
             )}
             {prediction && !isAnalyzing && (
               <>
+                {prediction.matches.length > 0 && (
+                  <div className="bg-red-50 border-l-4 border-red-500 p-5 rounded-r-xl mb-6 flex gap-4">
+                    <Icon name="report" className="text-red-500 text-3xl flex-shrink-0" filled />
+                    <div>
+                      <h4 className="text-red-800 font-bold text-lg mb-1">Warning: contains your allergens</h4>
+                      <p className="text-red-700/80 text-sm capitalize">{prediction.matches.join(", ")} — from your allergen profile.</p>
+                    </div>
+                  </div>
+                )}
+                {myAllergens.length === 0 && (
+                  <p className="text-sm text-slate-500 bg-slate-50 rounded-xl p-3 mb-6">Tip: add your allergies on the Profile page to get automatic warnings.</p>
+                )}
                 {allergenResult?.contains && (
                   <div className="bg-red-50 border-l-4 border-red-500 p-5 rounded-r-xl mb-6 flex gap-4">
                     <Icon name="report" className="text-red-500 text-3xl flex-shrink-0" filled />
@@ -243,14 +287,19 @@ function AnalyzePage({ history, setHistory }) {
                       <p className="text-[10px] text-slate-400 uppercase font-bold">Confidence</p>
                     </div>
                   </div>
-                  {allergenResult?.allAllergens?.length > 0 && (
+                  {prediction.allergens && (
                     <div className="py-3 border-b border-slate-100">
-                      <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">Known allergens in {prediction.name}</p>
+                      <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">Common allergens in {prediction.name}</p>
                       <div className="flex flex-wrap gap-2">
-                        {allergenResult.allAllergens.map(a => (
-                          <span key={a} className={`px-3 py-1 rounded-full text-sm font-medium border ${a === allergenResult.allergen ? "bg-red-100 text-red-700 border-red-200" : "bg-slate-100 text-slate-600 border-slate-200"}`}>{a}</span>
-                        ))}
+                        {prediction.allergens.length === 0 && <span className="text-sm text-emerald-700">None of the common allergens listed</span>}
+                        {prediction.allergens.map(a => {
+                          const hit = prediction.matches.some(m => toKey(m) === a) || (allergenResult?.contains && toKey(allergenResult.allergen) === a);
+                          return <span key={a} className={`px-3 py-1 rounded-full text-sm font-medium border capitalize ${hit ? "bg-red-100 text-red-700 border-red-200" : "bg-slate-100 text-slate-600 border-slate-200"}`}>{a}</span>;
+                        })}
                       </div>
+                      {prediction.ingredients.length > 0 && (
+                        <p className="text-xs text-slate-500 mt-3"><strong>Typical ingredients:</strong> {prediction.ingredients.join(", ")}</p>
+                      )}
                     </div>
                   )}
                   <div className="py-3">
@@ -269,32 +318,40 @@ function AnalyzePage({ history, setHistory }) {
                   </div>
                 </div>
                 <div className="mt-6 flex gap-4">
-                  <button className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-all text-sm">
-                    <Icon name="share" />Export Report
-                  </button>
-                  <button className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-all text-sm">
-                    <Icon name="save" />Save to History
+                  <button onClick={exportReport} className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-all text-sm">
+                    <Icon name="download" />Export Report
                   </button>
                 </div>
               </>
             )}
           </div>
-          <div className="grid grid-cols-2 gap-6">
+          {prediction && !isAnalyzing && prediction.top.length > 1 && (
             <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100">
-              <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-4">Spectral Analysis</p>
-              <div className="flex items-end gap-1 h-20 mb-2">
-                {[40,60,100,70,30,50,20].map((h,i) => (
-                  <div key={i} className={`flex-1 rounded-t-sm ${h===100?"bg-red-400":h>60?"bg-emerald-400":"bg-emerald-200"}`} style={{height:`${h}%`}} />
-                ))}
+              <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Top Predictions</p>
+              <p className="text-xs text-slate-400 mb-4">If the top match looks wrong, check the alternatives' allergens too.</p>
+              <div className="space-y-3">
+                {prediction.top.map((t, i) => {
+                  const pct = t.confidence * 100;
+                  const al = t.allergens ?? allergenData[t.rawName]?.allergens ?? [];
+                  return (
+                    <div key={t.rawName}>
+                      <div className="flex justify-between text-sm mb-1">
+                        <span className={`font-semibold ${i === 0 ? "text-slate-900" : "text-slate-600"}`}>{titleCase(t.rawName)}
+                          {al.length > 0 && <span className="ml-2 text-xs font-normal text-slate-400">({al.join(", ")})</span>}</span>
+                        <span className="font-bold text-emerald-700">{pct.toFixed(1)}%</span>
+                      </div>
+                      <div className="h-2 bg-slate-200 rounded-full overflow-hidden">
+                        <div className={`h-full rounded-full ${i === 0 ? "bg-emerald-600" : "bg-emerald-300"}`} style={{ width: `${Math.max(pct, 2)}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-              <p className="text-xs text-slate-400 text-center">UV-Vis Absorbance Signature</p>
+              {parseFloat(prediction.confidence) < 50 && (
+                <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-2 mt-4">Low confidence — try a clearer, well-lit photo of a single dish.</p>
+              )}
             </div>
-            <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100 flex flex-col items-center justify-center text-center">
-              <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Analysis Precision</p>
-              <span className="text-3xl font-extrabold text-emerald-700" style={{fontFamily:"Manrope,sans-serif"}}>±0.003%</span>
-              <p className="text-xs text-slate-400 mt-1">Clinical Grade Calibration</p>
-            </div>
-          </div>
+          )}
           <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex gap-3">
             <Icon name="info" className="text-blue-500 flex-shrink-0 mt-0.5" filled />
             <p className="text-sm text-blue-800"><strong>Note:</strong> This tool uses AI to detect food items. Always consult a healthcare professional for severe allergies.</p>
@@ -493,11 +550,10 @@ function SavedFoodsPage() {
 /* ═══════════════════════════════════════════════════════════
    PAGE: Profile
 ════════════════════════════════════════════════════════════ */
-function ProfilePage() {
+function ProfilePage({ allergens, setAllergens, history, clearHistory }) {
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState("Riya Jain");
-  const [email, setEmail] = useState("riya@allergensafe.ai");
-  const [allergens, setAllergens] = useState(["peanuts","dairy"]);
+  const [name, setName] = usePersisted("als.name", "Guest");
+  const [email, setEmail] = usePersisted("als.email", "");
   const toggle = (a) => setAllergens(prev=>prev.includes(a)?prev.filter(x=>x!==a):[...prev,a]);
   const all = ["dairy","eggs","fish","shellfish","tree nuts","peanuts","wheat","gluten","soy","sesame"];
   return (
@@ -514,11 +570,15 @@ function ProfilePage() {
             </div>
             <h2 className="text-xl font-bold text-slate-900 mb-1" style={{fontFamily:"Manrope,sans-serif"}}>{name}</h2>
             <p className="text-slate-400 text-sm mb-4">{email}</p>
-            <span className="px-4 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs font-bold">Premium Member</span>
             <div className="grid grid-cols-2 gap-4 mt-6 pt-6 border-t border-slate-100">
-              <div><p className="text-2xl font-extrabold text-slate-900" style={{fontFamily:"Manrope,sans-serif"}}>24</p><p className="text-xs text-slate-400">Total Scans</p></div>
-              <div><p className="text-2xl font-extrabold text-slate-900" style={{fontFamily:"Manrope,sans-serif"}}>6</p><p className="text-xs text-slate-400">Saved Foods</p></div>
+              <div><p className="text-2xl font-extrabold text-slate-900" style={{fontFamily:"Manrope,sans-serif"}}>{history.length}</p><p className="text-xs text-slate-400">Total Scans</p></div>
+              <div><p className="text-2xl font-extrabold text-slate-900" style={{fontFamily:"Manrope,sans-serif"}}>{allergens.length}</p><p className="text-xs text-slate-400">Allergens Tracked</p></div>
             </div>
+            {history.length > 0 && (
+              <button onClick={() => window.confirm("Delete all scan history?") && clearHistory()}
+                className="mt-6 text-xs font-semibold text-red-500 hover:text-red-700">Clear scan history</button>
+            )}
+            <p className="text-[11px] text-slate-400 mt-4">Your profile and history are stored only in this browser.</p>
           </div>
         </div>
         <div className="col-span-12 lg:col-span-8 space-y-6">
@@ -621,7 +681,8 @@ function SupportPage() {
 ════════════════════════════════════════════════════════════ */
 export default function App() {
   const [page, setPage] = useState("analyze");
-  const [history, setHistory] = useState(INITIAL_HISTORY);
+  const [history, setHistory] = usePersisted("als.history", []);
+  const [myAllergens, setMyAllergens] = usePersisted("als.allergens", []);
 
   const navItems = [
     { id:"analyze", icon:"biotech",       label:"Analyze"     },
@@ -708,11 +769,11 @@ export default function App() {
 
       {/* MAIN CONTENT */}
       <main className="ml-64 mt-16 p-8 min-h-screen">
-        {page==="analyze"  && <AnalyzePage history={history} setHistory={setHistory} />}
+        {page==="analyze"  && <AnalyzePage history={history} setHistory={setHistory} myAllergens={myAllergens} />}
         {page==="history"  && <HistoryPage history={history} />}
         {page==="allergens"&& <AllergensPage />}
         {page==="saved"    && <SavedFoodsPage />}
-        {page==="profile"  && <ProfilePage />}
+        {page==="profile"  && <ProfilePage allergens={myAllergens} setAllergens={setMyAllergens} history={history} clearHistory={() => setHistory([])} />}
         {page==="support"  && <SupportPage />}
         {page==="settings" && (
           <div className="flex flex-col items-center justify-center py-32 text-slate-400">

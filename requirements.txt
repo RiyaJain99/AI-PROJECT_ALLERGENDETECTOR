@@ -1,8 +1,6 @@
 torch
 transformers
-torchvision
 pillow
 fastapi
 uvicorn[standard]
 python-multipart
-python-dotenv

@@ -1,249 +1,109 @@
-# import os
-# import json
-# import io
-# from typing import Optional
-
-# from fastapi import FastAPI, UploadFile, File, HTTPException
-# from fastapi.middleware.cors import CORSMiddleware
-# from PIL import Image
-# import torch
-# from transformers import ViTForImageClassification, ViTImageProcessor
-
-
-# # ----------------------------
-# # CONFIG
-# # ----------------------------
-# MODEL_DIR = "models/vit"    # folder that contains model.safetensors + config.json
-# LABELS_PATH = "frontend/public/labels.json"
-# DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-# app = FastAPI(title="PROJECT_AI Inference API")
-
-# app.add_middleware(
-#     CORSMiddleware,
-#     allow_origins=["*"],
-#     allow_credentials=True,
-#     allow_methods=["*"],
-#     allow_headers=["*"],
-# )
-
-
-# # ----------------------------
-# # Load labels.json
-# # ----------------------------
-# labels = {}
-# if os.path.exists(LABELS_PATH):
-#     with open(LABELS_PATH, "r", encoding="utf-8") as f:
-#         labels = json.load(f)
-
-
-# # ----------------------------
-# # MODEL LOADER (lazy)
-# # ----------------------------
-# _model = None
-# _processor = None
-
-
-# def load_model_and_processor():
-#     global _model, _processor
-
-#     if _model is not None and _processor is not None:
-#         return _model, _processor
-
-#     print("🔄 Loading model...")
-
-#     _processor = ViTImageProcessor.from_pretrained(MODEL_DIR)
-
-#     _model = ViTForImageClassification.from_pretrained(
-#         MODEL_DIR,
-#         num_labels=101,
-#         ignore_mismatched_sizes=True,
-#     )
-
-#     _model.to(DEVICE)
-#     _model.eval()
-
-#     print("✅ Model loaded successfully!")
-#     return _model, _processor
-
-
-# # ----------------------------
-# # ROUTES
-# # ----------------------------
-# @app.get("/")
-# def root():
-#     return {"msg": "backend is alive"}
-
-
-# @app.post("/predict/")
-# async def predict(file: UploadFile = File(...)):
-#     if not file.content_type or not file.content_type.startswith("image/"):
-#         raise HTTPException(status_code=400, detail="File must be an image")
-
-#     contents = await file.read()
-#     try:
-#         image = Image.open(io.BytesIO(contents)).convert("RGB")
-#     except Exception:
-#         raise HTTPException(status_code=400, detail="Invalid image")
-
-#     model, processor = load_model_and_processor()
-
-#     inputs = processor(images=image, return_tensors="pt")
-#     inputs = {k: v.to(DEVICE) for k, v in inputs.items()}
-
-#     with torch.no_grad():
-#         outputs = model(**inputs)
-#         logits = outputs.logits
-#         probs = torch.softmax(logits, dim=-1)
-#         topk = torch.topk(probs, k=1, dim=-1)
-#         class_index = int(topk.indices[0][0].item())
-#         confidence = float(topk.values[0][0].item())
-
-#     # ✅ FIXED: correct label lookup for your list format JSON
-#     raw_name = labels[class_index] if isinstance(labels, list) else labels.get(str(class_index))
-#     display_name = raw_name.replace("_", " ") if raw_name else f"class_{class_index}"
-
-#     print(f"✅ Prediction: {display_name} (class {class_index}) conf={confidence:.4f}")
-
-#     return {
-#         "prediction": {
-#             "class_index": class_index,
-#             "rawName": raw_name or display_name,
-#             "confidence": confidence,
-#         }
-#     }
-
-
-
-
-import os
-import json
 import io
-from typing import Optional
+import json
+import os
+from pathlib import Path
 
-from fastapi import FastAPI, UploadFile, File, HTTPException
+import torch
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
-import torch
 from transformers import ViTForImageClassification, ViTImageProcessor
 
-
-# ----------------------------
-# CONFIG
-# ----------------------------
-MODEL_DIR = "models/vit"    # folder that contains model.safetensors + config.json
-LABELS_PATH = "frontend/public/labels.json"
+ROOT = Path(__file__).resolve().parent.parent
+MODEL_DIR = ROOT / "models" / "vit"
+PTH_PATH = ROOT / "models" / "food101_vit_base_patch16_224.pth"
+ALLERGENS_PATH = ROOT / "frontend" / "src" / "allergens.json"
+HF_MODEL_ID = os.getenv("HF_MODEL_ID", "nateraw/food")
+ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "*").split(",")
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-app = FastAPI(title="PROJECT_AI Inference API")
-
+app = FastAPI(title="AllergenSafe Inference API")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
+allergen_db = json.loads(ALLERGENS_PATH.read_text(encoding="utf-8")) if ALLERGENS_PATH.exists() else {}
 
-# ----------------------------
-# Load labels.json
-# ----------------------------
-labels = {}
-if os.path.exists(LABELS_PATH):
-    with open(LABELS_PATH, "r", encoding="utf-8") as f:
-        labels = json.load(f)
-
-
-# ----------------------------
-# MODEL LOADER (lazy)
-# ----------------------------
 _model = None
 _processor = None
 
 
-def load_model_and_processor():
-    global _model, _processor
+def _is_real_file(path: Path) -> bool:
+    # Git LFS pointers are ~130 bytes; real weights are hundreds of MB
+    return path.exists() and path.stat().st_size > 1024
 
-    if _model is not None and _processor is not None:
+
+def load_model():
+    global _model, _processor
+    if _model is not None:
         return _model, _processor
 
-    print("🔄 Loading model...")
-
-    # Load processor config (already correct)
-    _processor = ViTImageProcessor.from_pretrained(MODEL_DIR)
-
-    # Load base architecture
-    _model = ViTForImageClassification.from_pretrained(
-        MODEL_DIR,
-        num_labels=101,
-        ignore_mismatched_sizes=True,
-    )
-
-    # ✅ Load your trained Food-101 checkpoint
-    pth_path = "models/food101_vit_base_patch16_224.pth"
-
-    if os.path.exists(pth_path):
-        checkpoint = torch.load(pth_path, map_location=DEVICE, weights_only=False)
-
-
-        # Handle both checkpoint formats
-        if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
-            checkpoint = checkpoint["model_state_dict"]
-
-        _model.load_state_dict(checkpoint, strict=False)
-        print("✅ Loaded trained .pth weights!")
+    local = any(_is_real_file(MODEL_DIR / f) for f in ("model.safetensors", "pytorch_model.bin"))
+    if local and _is_real_file(PTH_PATH):
+        _processor = ViTImageProcessor.from_pretrained(MODEL_DIR)
+        _model = ViTForImageClassification.from_pretrained(MODEL_DIR, num_labels=101, ignore_mismatched_sizes=True)
+        ckpt = torch.load(PTH_PATH, map_location=DEVICE, weights_only=False)
+        _model.load_state_dict(ckpt.get("model_state_dict", ckpt), strict=False)
+        print("Loaded local Food-101 ViT weights")
     else:
-        print("⚠️ .pth file not found, using default base model instead.")
+        _processor = ViTImageProcessor.from_pretrained(HF_MODEL_ID)
+        _model = ViTForImageClassification.from_pretrained(HF_MODEL_ID)
+        print(f"Loaded pretrained model {HF_MODEL_ID}")
 
-    _model.to(DEVICE)
-    _model.eval()
-
+    _model.to(DEVICE).eval()
     return _model, _processor
 
 
-# ----------------------------
-# ROUTES
-# ----------------------------
+@app.on_event("startup")
+def warm_up():
+    # Load at startup so the first user request isn't slow
+    if os.getenv("SKIP_WARMUP") != "1":
+        load_model()
+
+
 @app.get("/")
 def root():
-    return {"msg": "backend is alive"}
+    return {"msg": "backend is alive", "model_loaded": _model is not None}
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
 
 
 @app.post("/predict/")
 async def predict(file: UploadFile = File(...)):
-    if not file.content_type or not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="File must be an image")
-
+    if not (file.content_type or "").startswith("image/"):
+        raise HTTPException(400, "File must be an image")
     contents = await file.read()
+    if len(contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "Image must be under 10 MB")
     try:
         image = Image.open(io.BytesIO(contents)).convert("RGB")
     except Exception:
-        raise HTTPException(status_code=400, detail="Invalid image")
+        raise HTTPException(400, "Invalid image")
 
-    model, processor = load_model_and_processor()
-
-    inputs = processor(images=image, return_tensors="pt")
-    inputs = {k: v.to(DEVICE) for k, v in inputs.items()}
-
+    model, processor = load_model()
+    inputs = {k: v.to(DEVICE) for k, v in processor(images=image, return_tensors="pt").items()}
     with torch.no_grad():
-        outputs = model(**inputs)
-        logits = outputs.logits
-        probs = torch.softmax(logits, dim=-1)
-        topk = torch.topk(probs, k=1, dim=-1)
-        class_index = int(topk.indices[0][0].item())
-        confidence = float(topk.values[0][0].item())
+        probs = torch.softmax(model(**inputs).logits, dim=-1)[0]
+    top = torch.topk(probs, k=3)
 
-    # ✅ FIXED: correct label lookup for your list format JSON
-    raw_name = labels[class_index] if isinstance(labels, list) else labels.get(str(class_index))
-    display_name = raw_name.replace("_", " ") if raw_name else f"class_{class_index}"
+    id2label = model.config.id2label
+    results = []
+    for score, idx in zip(top.values.tolist(), top.indices.tolist()):
+        name = id2label.get(idx, f"class_{idx}")
+        entry = allergen_db.get(name, {})
+        results.append({
+            "class_index": idx,
+            "rawName": name,
+            "confidence": score,
+            "allergens": entry.get("allergens"),
+            "ingredients": entry.get("ingredients"),
+        })
 
-    print(f"✅ Prediction: {display_name} (class {class_index}) conf={confidence:.4f}")
-
-    return {
-        "prediction": {
-            "class_index": class_index,
-            "rawName": raw_name or display_name,
-            "confidence": confidence,
-        }
-    }
+    return {"prediction": results[0], "top": results}
