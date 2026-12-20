@@ -7,8 +7,11 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 COPY app ./app
 COPY frontend/src/allergens.json ./frontend/src/allergens.json
-# Bake the model into the image so cold starts don't re-download it
-RUN python -c "from transformers import ViTForImageClassification as M, ViTImageProcessor as P; P.from_pretrained('nateraw/food'); M.from_pretrained('nateraw/food')"
+# Model to serve: set HF_MODEL_ID as a Space variable (it is passed in as a build arg),
+# e.g. <your-hf-username>/allergensafe-vit-food101. It is baked into the image so cold starts are fast.
+ARG HF_MODEL_ID=nateraw/food
+ENV HF_MODEL_ID=${HF_MODEL_ID}
+RUN python -c "import os; from transformers import ViTForImageClassification as M, ViTImageProcessor as P; m=os.environ['HF_MODEL_ID']; P.from_pretrained(m); M.from_pretrained(m)"
 RUN chmod -R 777 /app/.cache
 EXPOSE 7860
 CMD uvicorn app.api:app --host 0.0.0.0 --port ${PORT}

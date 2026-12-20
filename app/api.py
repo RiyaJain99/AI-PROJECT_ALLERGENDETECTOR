@@ -10,10 +10,9 @@ from PIL import Image
 from transformers import ViTForImageClassification, ViTImageProcessor
 
 ROOT = Path(__file__).resolve().parent.parent
-MODEL_DIR = ROOT / "models" / "vit"
-PTH_PATH = ROOT / "models" / "food101_vit_base_patch16_224.pth"
+MODEL_DIR = Path(os.getenv("MODEL_DIR", ROOT / "models" / "vit-food101"))  # output of scripts/train_food_detector.py
 ALLERGENS_PATH = ROOT / "frontend" / "src" / "allergens.json"
-HF_MODEL_ID = os.getenv("HF_MODEL_ID", "nateraw/food")
+HF_MODEL_ID = os.getenv("HF_MODEL_ID", "nateraw/food")  # fallback if the local model is missing
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "*").split(",")
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -32,29 +31,18 @@ _model = None
 _processor = None
 
 
-def _is_real_file(path: Path) -> bool:
-    # Git LFS pointers are ~130 bytes; real weights are hundreds of MB
-    return path.exists() and path.stat().st_size > 1024
-
-
 def load_model():
     global _model, _processor
     if _model is not None:
         return _model, _processor
 
-    local = any(_is_real_file(MODEL_DIR / f) for f in ("model.safetensors", "pytorch_model.bin"))
-    if local and _is_real_file(PTH_PATH):
-        _processor = ViTImageProcessor.from_pretrained(MODEL_DIR)
-        _model = ViTForImageClassification.from_pretrained(MODEL_DIR, num_labels=101, ignore_mismatched_sizes=True)
-        ckpt = torch.load(PTH_PATH, map_location=DEVICE, weights_only=False)
-        _model.load_state_dict(ckpt.get("model_state_dict", ckpt), strict=False)
-        print("Loaded local Food-101 ViT weights")
-    else:
-        _processor = ViTImageProcessor.from_pretrained(HF_MODEL_ID)
-        _model = ViTForImageClassification.from_pretrained(HF_MODEL_ID)
-        print(f"Loaded pretrained model {HF_MODEL_ID}")
-
+    weights = MODEL_DIR / "model.safetensors"
+    # Git LFS pointers are ~130 bytes; real weights are ~343 MB
+    source = MODEL_DIR if weights.exists() and weights.stat().st_size > 1024 else HF_MODEL_ID
+    _processor = ViTImageProcessor.from_pretrained(source)
+    _model = ViTForImageClassification.from_pretrained(source)
     _model.to(DEVICE).eval()
+    print(f"Loaded model from {source}")
     return _model, _processor
 
 
