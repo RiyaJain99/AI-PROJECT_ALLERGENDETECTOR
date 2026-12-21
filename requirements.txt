@@ -1,6 +1,8 @@
-torch
-transformers
-pillow
+# API server (no PyTorch: runs the int8 ONNX model, fits a 512 MB free instance)
 fastapi
 uvicorn[standard]
 python-multipart
+pillow
+numpy
+onnxruntime
+huggingface_hub

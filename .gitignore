@@ -27,3 +27,6 @@ Thumbs.db
 # Training
 train.log
 models/checkpoints/
+.hf_cache/
+eval_onnx.log
+models/onnx/

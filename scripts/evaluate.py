@@ -1,7 +1,7 @@
 """Measure top-1 / top-5 accuracy of any Food-101 ViT on the official Food-101 test split.
 
 Usage: python scripts/evaluate.py [model dir or HF id]   (default: models/vit-food101)
-       e.g. python scripts/evaluate.py nateraw/food
+       python scripts/evaluate.py --onnx   # the int8 ONNX model the deployed API serves, via app/inference.py
 """
 import sys
 from pathlib import Path
@@ -21,7 +21,36 @@ class Remap:  # folder index -> model index; a class (not a lambda) so DataLoade
         return self.m[i]
 
 
+def evaluate_onnx():
+    """Score exactly the code path the API uses (app/inference.py), so the reported number is the live one."""
+    import time
+    import numpy as np
+    from PIL import Image
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from app.inference import FoodClassifier
+
+    clf = FoodClassifier()
+    ds = datasets.ImageFolder(DATA_DIR / "test")
+    index = {name: i for i, name in enumerate(clf.labels)}
+    correct1 = correct5 = 0
+    t0 = time.time()
+    for start in range(0, len(ds), 32):
+        chunk = ds.samples[start:start + 32]
+        logits = clf.logits([Image.open(path) for path, _ in chunk])
+        target = np.array([index[ds.classes[c]] for _, c in chunk])
+        top5 = np.argsort(-logits, axis=1)[:, :5]
+        correct1 += int((top5[:, 0] == target).sum())
+        correct5 += int((top5 == target[:, None]).any(axis=1).sum())
+        if start % 3200 == 0:
+            print(f"{start + len(chunk)}/{len(ds)}  running top-1 {correct1 / (start + len(chunk)):.2%}", flush=True)
+    n = len(ds)
+    print(f"{clf.source}: test top-1 {correct1 / n:.2%}, top-5 {correct5 / n:.2%} on {n} images "
+          f"({(time.time() - t0) / 60:.0f} min)")
+
+
 def main():
+    if "--onnx" in sys.argv:
+        return evaluate_onnx()
     from transformers import ViTForImageClassification, ViTImageProcessor
     source = sys.argv[1] if len(sys.argv) > 1 else str(Path(__file__).resolve().parent.parent / "models" / "vit-food101")
     device = get_device()

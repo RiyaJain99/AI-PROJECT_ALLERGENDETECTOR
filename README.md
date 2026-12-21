@@ -117,32 +117,30 @@ Training script: `scripts/train_food_detector.py`
 
 | Layer | Technology |
 |-------|------------|
-| Frontend | React.js, Tailwind CSS v4, Lucide Icons |
-| Backend | FastAPI, Uvicorn, python-multipart |
-| ML | PyTorch, torchvision, Hugging Face Transformers, Pillow |
-| Data | `allergens.json` (dish → ingredients → allergens), `labels.json` (class names) |
-| Tools | Git, GitHub, Git LFS (model weights) |
+| Frontend | React.js, Tailwind CSS, Material Symbols |
+| Backend | FastAPI, Uvicorn, ONNX Runtime (int8), NumPy, Pillow |
+| ML training | PyTorch, torchvision, Hugging Face Transformers, Google Colab (T4 GPU) |
+| Data | Food-101; `allergens.json` (dish → ingredients → allergens) |
+| Hosting | Vercel (frontend), Render (API), Hugging Face Hub (model) |
 
 ---
 
 ## 🚀 Run Locally
-
-> The trained weights (`models/food101_vit_base_patch16_224.pth`, ~343 MB) are stored with **Git LFS**. Run `git lfs pull` after cloning.
 
 ### ⚙️ Backend
 
 ```bash
 git clone https://github.com/RiyaJain99/AI-PROJECT_ALLERGENDETECTOR.git
 cd AI-PROJECT_ALLERGENDETECTOR
-git lfs pull
 
 python3 -m venv venv
 source venv/bin/activate          # Windows: venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements.txt   # server only; add requirements-train.txt to train/evaluate
 
 uvicorn app.api:app --host 0.0.0.0 --port 8000
 ```
 
+The model (~87 MB) downloads from the Hugging Face Hub on first start.
 API: `http://127.0.0.1:8000` · Docs: `http://127.0.0.1:8000/docs`
 
 ### 🎨 Frontend
@@ -159,14 +157,22 @@ UI: `http://localhost:3000`
 
 ## ☁️ Deployment
 
-**Backend → Hugging Face Spaces (free, Docker):** create a Space with SDK *Docker* at huggingface.co/new-space, then run `deploy/hf_space.sh <user>/<space>`.
-The `Dockerfile` installs CPU PyTorch, bakes in the trained `rjisgreat/allergensafe-vit-food101` model and serves on port 7860.
-Check it at `https://<user>-<space>.hf.space/health`.
+**Model serving:** the fine-tuned ViT is exported to ONNX and dynamically quantized to int8 (`scripts/export_onnx.py`):
+343 MB → 87 MB, no PyTorch at runtime. The API (`app/inference.py`, ONNX Runtime + NumPy) uses ~255 MB RAM and answers
+in ~0.1 s per image on a laptop CPU, so it fits a free 512 MB instance.
+int8 accuracy on the full test set: see *Model & Training*.
 
-**Frontend → Vercel:** root directory `frontend`, and set the environment variable
-`REACT_APP_API_URL=https://<user>-<space>.hf.space` (see `frontend/.env.example`), then redeploy.
+**Backend → Render (free):** Render dashboard → **New → Blueprint** → select this repo. `render.yaml` installs
+`requirements.txt`, downloads the ONNX model from [the Hub](https://huggingface.co/rjisgreat/allergensafe-vit-food101) at build
+time and runs `uvicorn app.api:app`. Check `https://<service>.onrender.com/health`. Free instances sleep after 15 min idle;
+the first request after that takes ~1 min.
+A `Dockerfile` is included for Docker hosts (Railway, Fly.io, Cloud Run).
 
-Optional backend env vars: `HF_MODEL_ID` (model to load), `ALLOWED_ORIGINS` (comma-separated CORS origins, default `*`).
+**Frontend → Vercel:** root directory `frontend`, environment variable
+`REACT_APP_API_URL=https://<service>.onrender.com` (see `frontend/.env.example`), then redeploy.
+
+Optional backend env vars: `HF_MODEL_ID` (model repo), `ONNX_FILE` (default `model_quantized.onnx`),
+`ALLOWED_ORIGINS` (comma-separated CORS origins, default `*`).
 
 ---
 
@@ -175,20 +181,20 @@ Optional backend env vars: `HF_MODEL_ID` (model to load), `ALLOWED_ORIGINS` (com
 ```text
 AI-PROJECT_ALLERGENDETECTOR/
 ├── app/
-│   └── api.py                     # FastAPI inference API (/predict/)
+│   ├── api.py                     # FastAPI: /predict/ (top-3 + allergens), /health
+│   └── inference.py               # ONNX Runtime classifier + preprocessing (no PyTorch)
 ├── scripts/
-│   ├── train_food_detector.py     # Fine-tunes ViT on Food-101
+│   ├── prepare_food101.py         # Download Food-101 (official 75,750 / 25,250 split)
+│   ├── train_food_detector.py     # Fine-tune ViT, evaluate, save metrics.json
+│   ├── evaluate.py                # Re-measure accuracy (PyTorch or --onnx)
+│   ├── export_onnx.py             # Export + int8-quantize for serving
 │   └── predict_food_item.py       # Command-line prediction
-├── models/
-│   ├── vit/                       # ViT config + image processor config
-│   └── food101_vit_base_patch16_224.pth   # Trained weights (Git LFS)
-├── frontend/
-│   ├── public/labels.json         # Class index → dish name
-│   └── src/
-│       ├── allergens.json         # Allergen database used by the UI
-│       └── components/            # Detector + history views
-├── requirements.txt
-└── README.md
+├── notebooks/train_colab.ipynb    # One-click training on a free Colab T4
+├── frontend/                      # React app (Vercel)
+│   └── src/allergens.json         # Allergen database (100 dishes, 9 allergens)
+├── render.yaml · Dockerfile       # Backend deployment
+├── requirements.txt               # Server
+└── requirements-train.txt         # Training / evaluation / export
 ```
 
 ---

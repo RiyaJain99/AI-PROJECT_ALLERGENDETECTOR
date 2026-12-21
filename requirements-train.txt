@@ -1,0 +1,8 @@
+# Training / evaluation / ONNX export (in addition to the server requirements)
+-r requirements.txt
+torch
+torchvision
+transformers
+pyarrow
+onnx
+onnxscript
