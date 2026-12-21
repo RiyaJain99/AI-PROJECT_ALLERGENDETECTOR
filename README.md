@@ -83,12 +83,13 @@ For people with food allergies, eating out is stressful: you can't tell what's i
 
 | Metric | Score |
 |--------|-------|
-| **Top-1 accuracy** | **89.95%** |
-| **Top-5 accuracy** | **98.30%** |
-| After epoch 1 | 88.15% top-1 / 97.89% top-5 |
+| **Top-1 accuracy** | **89.94%** |
+| **Top-5 accuracy** | **98.27%** |
+| After epoch 1 | 88.27% top-1 / 97.85% top-5 |
 
-- Hardest dishes (top-1): steak 60%, pork chop 72%, bread pudding 74%, apple pie 74%, foie gras 76%. These are visually similar to other meat and dessert classes.
-- Easiest dishes: edamame 100%, macarons 98%, takoyaki 98%, hot and sour soup 98%, spaghetti bolognese 98%.
+- Hardest dishes (top-1): steak 64%, pork chop 73%, apple pie 74%, bread pudding 74%, foie gras 75%. These are visually similar to other meat and dessert classes.
+- Easiest dishes: edamame 100%, macarons 99%, hot and sour soup 98%, oysters 98%, takoyaki 98%.
+- Trained model: [huggingface.co/rjisgreat/allergensafe-vit-food101](https://huggingface.co/rjisgreat/allergensafe-vit-food101) (includes `metrics.json`). Two independent training runs gave 89.95% and 89.94% top-1.
 
 ### Training setup
 
@@ -101,7 +102,7 @@ For people with food allergies, eating out is stressful: you can't tell what's i
 | Optimiser | AdamW, learning rate 5e-5, weight decay 0.05, 5% linear warm-up + cosine decay |
 | Loss | Cross-entropy with label smoothing 0.1 |
 | Batch size / epochs | 32 / 2 |
-| Hardware | Google Colab T4 GPU, mixed precision (fp16), ~16 min per epoch |
+| Hardware | Google Colab T4 GPU, mixed precision (fp16), ~14.5 min per epoch |
 | Output | 101-class softmax → top-3 dishes + confidence |
 
 Reproduce: open `notebooks/train_colab.ipynb` in Colab (T4 GPU), or run

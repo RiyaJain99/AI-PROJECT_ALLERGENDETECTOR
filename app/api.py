@@ -12,7 +12,7 @@ from transformers import ViTForImageClassification, ViTImageProcessor
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = Path(os.getenv("MODEL_DIR", ROOT / "models" / "vit-food101"))  # output of scripts/train_food_detector.py
 ALLERGENS_PATH = ROOT / "frontend" / "src" / "allergens.json"
-HF_MODEL_ID = os.getenv("HF_MODEL_ID", "nateraw/food")  # fallback if the local model is missing
+HF_MODEL_ID = os.getenv("HF_MODEL_ID", "rjisgreat/allergensafe-vit-food101")  # used if models/vit-food101 is missing
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "*").split(",")
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
