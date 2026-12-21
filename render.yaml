@@ -16,3 +16,5 @@ services:
         value: /opt/render/project/src/.hf_cache
       - key: HF_MODEL_ID
         value: rjisgreat/allergensafe-vit-food101
+      - key: ORT_THREADS
+        value: "1"

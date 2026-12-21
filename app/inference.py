@@ -34,7 +34,10 @@ class FoodClassifier:
             model_path = Path(hf_hub_download(HF_MODEL_ID, f"onnx/{ONNX_FILE}"))
             labels_path = Path(hf_hub_download(HF_MODEL_ID, "onnx/labels.json"))
         opts = ort.SessionOptions()
-        opts.intra_op_num_threads = int(os.getenv("ORT_THREADS", "0"))  # 0 = use all cores
+        # On small shared instances (e.g. Render free, 0.1 CPU) one thread avoids contention; 0 = all cores
+        threads = int(os.getenv("ORT_THREADS", "0"))
+        opts.intra_op_num_threads = threads
+        opts.inter_op_num_threads = threads
         self.session = ort.InferenceSession(str(model_path), opts, providers=["CPUExecutionProvider"])
         self.labels = json.loads(Path(labels_path).read_text())
         self.source = str(model_path)
