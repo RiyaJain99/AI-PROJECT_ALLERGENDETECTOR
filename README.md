@@ -160,7 +160,7 @@ UI: `http://localhost:3000`
 ## ☁️ Deployment
 
 **Backend → Hugging Face Spaces (free, Docker):** create a Space with SDK *Docker* at huggingface.co/new-space, then run `deploy/hf_space.sh <user>/<space>`.
-The `Dockerfile` installs CPU PyTorch, bakes in the `nateraw/food` Food-101 model and serves on port 7860.
+The `Dockerfile` installs CPU PyTorch, bakes in the trained `rjisgreat/allergensafe-vit-food101` model and serves on port 7860.
 Check it at `https://<user>-<space>.hf.space/health`.
 
 **Frontend → Vercel:** root directory `frontend`, and set the environment variable
