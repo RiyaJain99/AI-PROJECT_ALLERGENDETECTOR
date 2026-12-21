@@ -86,6 +86,7 @@ For people with food allergies, eating out is stressful: you can't tell what's i
 | **Top-1 accuracy** | **89.94%** |
 | **Top-5 accuracy** | **98.27%** |
 | After epoch 1 | 88.27% top-1 / 97.85% top-5 |
+| Deployed int8 ONNX model | 89.79% top-1 / 98.22% top-5 (−0.15 pts after 4× compression) |
 
 - Hardest dishes (top-1): steak 64%, pork chop 73%, apple pie 74%, bread pudding 74%, foie gras 75%. These are visually similar to other meat and dessert classes.
 - Easiest dishes: edamame 100%, macarons 99%, hot and sour soup 98%, oysters 98%, takoyaki 98%.
@@ -159,8 +160,9 @@ UI: `http://localhost:3000`
 
 **Model serving:** the fine-tuned ViT is exported to ONNX and dynamically quantized to int8 (`scripts/export_onnx.py`):
 343 MB → 87 MB, no PyTorch at runtime. The API (`app/inference.py`, ONNX Runtime + NumPy) uses ~255 MB RAM and answers
-in ~0.1 s per image on a laptop CPU, so it fits a free 512 MB instance.
-int8 accuracy on the full test set: see *Model & Training*.
+in ~0.1 s per image on a laptop CPU, so it fits a free 512 MB instance. On Render's free tier (0.1 CPU, single
+ONNX Runtime thread) a scan takes ~2 s. Quantization cost only 0.15 points of top-1 accuracy (89.94% → 89.79%,
+measured on all 25,250 test images with `scripts/evaluate.py --onnx`).
 
 **Backend → Render (free):** Render dashboard → **New → Blueprint** → select this repo. `render.yaml` installs
 `requirements.txt`, downloads the ONNX model from [the Hub](https://huggingface.co/rjisgreat/allergensafe-vit-food101) at build
