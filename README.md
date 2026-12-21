@@ -79,16 +79,34 @@ For people with food allergies, eating out is stressful: you can't tell what's i
 
 ## 🧪 Model & Training
 
+### Results (official Food-101 test split, 25,250 images)
+
+| Metric | Score |
+|--------|-------|
+| **Top-1 accuracy** | **89.95%** |
+| **Top-5 accuracy** | **98.30%** |
+| After epoch 1 | 88.15% top-1 / 97.89% top-5 |
+
+- Hardest dishes (top-1): steak 60%, pork chop 72%, bread pudding 74%, apple pie 74%, foie gras 76%. These are visually similar to other meat and dessert classes.
+- Easiest dishes: edamame 100%, macarons 98%, takoyaki 98%, hot and sour soup 98%, spaghetti bolognese 98%.
+
+### Training setup
+
 | Item | Detail |
 |------|--------|
-| Base model | `google/vit-base-patch16-224` (Hugging Face) |
-| Dataset | Food-101: 101 dishes, ~1,000 images each |
-| Approach | Transfer learning: fine-tuned the full pretrained ViT on Food-101 |
-| Input | 224×224 RGB, normalised with the ViT processor's mean/std |
-| Optimiser | Adam, learning rate 1e-5 |
-| Batch size | 16 |
-| Epochs | 2 |
-| Output | 101-class softmax → top-1 dish + confidence |
+| Base model | `google/vit-base-patch16-224` (ViT-Base/16, ImageNet-21k pretrained, ImageNet-1k fine-tuned) |
+| Dataset | Food-101: 101 dishes, 750 train + 250 test images each |
+| Approach | Transfer learning: replaced the 1000-class head with a 101-class head and fine-tuned the full network |
+| Augmentation | RandomResizedCrop (224, scale 0.6–1.0) + horizontal flip |
+| Optimiser | AdamW, learning rate 5e-5, weight decay 0.05, 5% linear warm-up + cosine decay |
+| Loss | Cross-entropy with label smoothing 0.1 |
+| Batch size / epochs | 32 / 2 |
+| Hardware | Google Colab T4 GPU, mixed precision (fp16), ~16 min per epoch |
+| Output | 101-class softmax → top-3 dishes + confidence |
+
+Reproduce: open `notebooks/train_colab.ipynb` in Colab (T4 GPU), or run
+`scripts/prepare_food101.py` then `scripts/train_food_detector.py`. Test metrics are written to `models/vit-food101/metrics.json`;
+`scripts/evaluate.py` re-measures any saved model.
 
 Training script: `scripts/train_food_detector.py`
 

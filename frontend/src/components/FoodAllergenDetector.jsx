@@ -622,7 +622,7 @@ function ProfilePage({ allergens, setAllergens, history, clearHistory }) {
 ════════════════════════════════════════════════════════════ */
 function SupportPage() {
   const faqs = [
-    { q:"How accurate is the allergen detection?", a:"Our AI model achieves ~95% accuracy on the Food-101 dataset. Always verify with product labels for critical decisions." },
+    { q:"How accurate is the allergen detection?", a:"The food recogniser scores 89.95% top-1 and 98.30% top-5 accuracy on the 25,250-image Food-101 test set. Allergens come from typical recipes for each dish, so always verify with the restaurant or product label for critical decisions." },
     { q:"What image formats are supported?", a:"We support JPG, PNG, HEIC, and WebP formats up to 10 MB." },
     { q:"Can I add custom allergens?", a:"Yes — head to your Profile to configure a personalised allergen alert list." },
     { q:"Is my data stored?", a:"Scan results are saved locally in your session. No images are stored on our servers." },
