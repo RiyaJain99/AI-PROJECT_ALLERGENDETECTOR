@@ -14,6 +14,13 @@
   <img src="https://img.shields.io/badge/Models-Hugging%20Face-yellow?style=for-the-badge&logo=huggingface" />
 </p>
 
+<p align="center">
+  <a href="https://allergensafe.vercel.app/"><img src="https://img.shields.io/badge/🚀%20Live%20Demo-allergensafe.vercel.app-00C853?style=for-the-badge" /></a>
+  <img src="https://img.shields.io/badge/Food--101%20accuracy-89.94%25%20top--1%20%7C%2098.27%25%20top--5-informational?style=for-the-badge" />
+</p>
+
+> 🌐 **Live demo:** https://allergensafe.vercel.app (API on Render's free tier: the first scan after ~15 min idle takes ~1 min while the server wakes up)
+
 ---
 
 ## 🧠 What is AllergenSafe?
@@ -24,7 +31,7 @@ For people with food allergies, eating out is stressful: you can't tell what's i
 
 1. 📸 Upload a photo of a dish
 2. 🧠 A fine-tuned **Vision Transformer (ViT)** identifies the dish and its confidence
-3. ⚠️ Pick the allergen you care about, and the app checks it against an allergen database and shows **High Risk** or **Not typically present**, plus every allergen commonly found in that dish
+3. ⚠️ The app looks up the dish in an allergen database and **warns you automatically** if it contains any allergen saved in your profile; you can also check one specific allergen. The top 3 candidate dishes are shown with their allergens
 
 > ⚠️ AllergenSafe recognises the **dish**, not the exact recipe. It is an early-warning tool, **not medical advice**. Always confirm ingredients with the restaurant, especially for severe allergies.
 
